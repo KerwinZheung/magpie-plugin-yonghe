@@ -41,32 +41,19 @@ YH-<key名称>-<真实模型>     例如  YH-默认-gpt-5.6-sol
 - 签到成功：`签到成功，获得 X 额度`
 - 站点没开签到（404）：`该站没有开启每日签到`，不会每天报错
 
-## 上下文窗口（v0.2.0 新）
+## 上下文窗口
 
-规则很简单：**不设置默认 200K，设置了就完全按你设置的来**（不会被插件默认值压回去）。
+默认 200K。优先级：Magpie 单模型 > Magpie 整站 > 插件 contexts[真实模型名] > contextWindow > 200000。
 
-优先级（从高到低）：
-
-1. magpie 单模型设置：`magpie model context <provider>/<model> 1m`
-2. magpie 整站设置：`magpie model context "<provider>/*" 300k`
-3. 插件配置项里的 `contextWindow`（可选）
-4. 什么都不设 → **200000**（200K）
-
-支持**多个模型不同的上下文长度**，例如 A 模型 1M、B 模型 300K：
+在模型设置里直接修改，或执行（将 MODEL_ID 换成列表中的完整显示 ID）：
 
 ```powershell
-magpie model context yonghe/gpt-6.1-sol 1m
-magpie model context yonghe/gpt-5.2 300k
-magpie model spec yonghe/gpt-6.1-sol   # 验证：context 1000000
+magpie model context "yonghe/*" 300k
+magpie model context "yonghe/MODEL_ID" 1m
+magpie model spec "yonghe/MODEL_ID"
 ```
 
-插件配置项（可选，一般不用动）：
-
-```json
-{ "contextWindow": 512000, "outputWindow": 64000, "contexts": { "gpt-6.1-sol": 1050000 } }
-```
-
-输出窗口（output）同理：整站/单模型设置生效，默认 32000。
+宿主未传窗口设置时，插件在构建模型列表时从 XDG_CONFIG_HOME（默认 ~/.config）下的 magpie/providers.json 只读提取本站 contexts。整站修改若仍显示旧值，请重新加载插件或重启 Magpie。设置不改变上游实际接受的最大长度。
 
 ## 说明
 
