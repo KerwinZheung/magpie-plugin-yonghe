@@ -244,6 +244,22 @@ function resolveModel(id, keys) {
   return null;
 }
 
+// 网页令牌可能直接是 JWT，也可能是从 localStorage 复制出来的一整段 JSON。
+function parseTokenInput(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return {};
+  if (text.startsWith("{")) {
+    try {
+      const j = JSON.parse(text);
+      return {
+        accessToken: String(j.auth_token ?? j.accessToken ?? j.token ?? "").trim(),
+        refreshToken: String(j.refresh_token ?? j.refreshToken ?? "").trim(),
+      };
+    } catch { /* 当作裸令牌处理 */ }
+  }
+  return { accessToken: text.replace(/^Bearer\s+/i, "").trim(), refreshToken: "" };
+}
+
 // ---------------------------------------------------------------- 签到
 
 async function checkinStatus(baseUrl, token) {
@@ -379,6 +395,56 @@ export const YonghePlugin = async (input, options) => {
                 refreshToken: session.refreshToken,
                 userId: me?.id ?? null,
                 // 只存 key 的标识信息，模型列表在 models 钩子里现拉
+                keys: keys.map((k) => ({ id: k.id, name: k.name, key: k.key, groupId: k.groupId })),
+                primary: keys[0].key,
+              },
+            };
+          },
+        },
+        {
+          // 站点若开了 Turnstile，纯 HTTP 登录拿不到 token，可从浏览器复制 auth_token。
+          type: "api",
+          label: "雍和AI 网页令牌（登录被 Turnstile 挡住时用，可自动签到）",
+          prompts: [
+            { type: "password", key: "accessToken", message: "网页 access_token（浏览器 localStorage 的 auth_token）", placeholder: "eyJhbGciOi…" },
+            { type: "password", key: "refreshToken", message: "refresh_token（可选，用于自动续期）", placeholder: "localStorage 的 refresh_token" },
+            { type: "password", key: "apiKey", message: "API key（可选，留空则自动用账号下已有的 key）", placeholder: "sk-…" },
+          ],
+          async authorize(inputs) {
+            const parsed = parseTokenInput(inputs?.accessToken);
+            const accessToken = parsed.accessToken;
+            const refreshToken = parsed.refreshToken || String(inputs?.refreshToken ?? "").trim();
+            if (!accessToken) return { type: "failed", error: "缺少 access_token" };
+
+            let me = null;
+            try { me = await currentUser(panelBase, accessToken); }
+            catch (err) { return { type: "failed", error: `无法访问面板：${String(err?.message ?? err)}` }; }
+            if (!me) return { type: "failed", error: "网页令牌无效或已过期（/auth/me 未通过），请在浏览器里重新复制 auth_token" };
+
+            let keys = [];
+            try { keys = await collectKeys(panelBase, apiBase, accessToken); }
+            catch (err) { return { type: "failed", error: `读取已有 key 失败：${String(err?.message ?? err)}` }; }
+
+            const explicit = String(inputs?.apiKey ?? "").trim();
+            if (!keys.length && explicit) {
+              let models = [];
+              try { ({ models } = await listModels(apiBase, explicit)); } catch { models = []; }
+              keys = [{ id: 0, name: "manual", key: explicit, groupId: null, models }];
+            }
+            if (!keys.length) {
+              return { type: "failed", error: "账号下没有可用的 key，请先在雍和AI面板创建一把，或直接填 API key" };
+            }
+
+            const email = me?.email ?? null;
+            return {
+              type: "success",
+              key: keys[0].key,
+              ...(email ? { accountId: email } : {}),
+              metadata: {
+                email,
+                accessToken,
+                refreshToken,
+                userId: me?.id ?? null,
                 keys: keys.map((k) => ({ id: k.id, name: k.name, key: k.key, groupId: k.groupId })),
                 primary: keys[0].key,
               },
