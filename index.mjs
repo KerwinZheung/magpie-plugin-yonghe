@@ -16,6 +16,8 @@
 
 import { openBrowserSession } from "./browser.mjs";
 
+import { limitFor } from "./contexts.mjs";
+
 const PROVIDER = "yonghe";
 const DEFAULT_BASE = "https://a.12300.top";
 const PREFIX = "YH"; // 模型显示名前缀：YH-别名-实际模型
@@ -228,12 +230,9 @@ function aliasOf(k, counts) {
 }
 
 // 模型 id 直接就是「前缀-别名-实际模型」，不带任何内部标记，UI 里干净可读。
-function buildModelMap(keys, limits = {}) {
+function buildModelMap(keys, limits = {}, provider = null) {
   const out = {};
   const counts = {};
-  const byModel = limits.contexts && typeof limits.contexts === "object" ? limits.contexts : {};
-  const contextWindow = Number.isSafeInteger(limits.contextWindow) && limits.contextWindow > 0
-    ? limits.contextWindow : 0;
   const outputWindow = Number.isSafeInteger(limits.outputWindow) && limits.outputWindow > 0
     ? limits.outputWindow : DEFAULT_OUTPUT;
   for (const k of keys) counts[k.name] = (counts[k.name] ?? 0) + 1;
@@ -242,8 +241,8 @@ function buildModelMap(keys, limits = {}) {
     for (const model of k.models) {
       if (model.startsWith("gpt-image")) continue;
       const id = `${PREFIX}-${alias}-${model}`;
-      const configured = byModel[model];
-      const context = Number.isSafeInteger(configured) && configured > 0 ? configured : contextWindow;
+      // magpie 里你设的（单模型或 provider/*）优先；没设时 200K 默认（contexts.mjs）
+      const { context } = limitFor(provider, model, id, limits);
       out[id] = modelEntry(model, { apiId: id, name: id, context, output: outputWindow });
     }
   }
@@ -654,14 +653,14 @@ export const YonghePlugin = async (input, options) => {
             } catch { return null; }
           });
           const alive = detailed.filter(Boolean);
-          if (alive.length) return buildModelMap(alive, limits);
+          if (alive.length) return buildModelMap(alive, limits, provider);
         }
         // 仅 API key 方式：用当前 key 探测
         const key = String(auth?.key ?? auth?.apiKey ?? "").trim();
         if (!key) return provider.models;
         try {
           const { models } = await listModels(apiBase, key);
-          return models.length ? buildModelMap([{ id: 1, name: "key", models }], limits) : provider.models;
+          return models.length ? buildModelMap([{ id: 1, name: "key", models }], limits, provider) : provider.models;
         } catch { return provider.models; }
       },
     },
