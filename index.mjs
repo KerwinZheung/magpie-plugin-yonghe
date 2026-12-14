@@ -14,6 +14,8 @@
 //      「YH-<key名称>-<实际模型>」，请求时按别名反查真实模型并换到对应的 key
 //   4. 每日签到：magpie 负责调度（auth.checkin 钩子，每个北京日一次），插件只实现「怎么签」
 
+import { openBrowserSession } from "./browser.mjs";
+
 const PROVIDER = "yonghe";
 const DEFAULT_BASE = "https://a.12300.top";
 const PREFIX = "YH"; // 模型显示名前缀：YH-别名-实际模型
@@ -342,6 +344,44 @@ export const YonghePlugin = async (input, options) => {
       refreshToken: next.refresh_token || refresh } };
   };
 
+  // 浏览器登录和粘贴令牌共用：验令牌 → 拉 key → 生成账号记录。
+  const signInWithToken = async (accessToken, refreshToken, explicitKey = "") => {
+    if (!accessToken) return { type: "failed", error: "缺少 access_token" };
+
+    let me = null;
+    try { me = await currentUser(panelBase, accessToken); }
+    catch (err) { return { type: "failed", error: `无法访问面板：${String(err?.message ?? err)}` }; }
+    if (!me) return { type: "failed", error: "网页令牌无效或已过期（/auth/me 未通过），请在浏览器里重新登录" };
+
+    let keys = [];
+    try { keys = await collectKeys(panelBase, apiBase, accessToken); }
+    catch (err) { return { type: "failed", error: `读取已有 key 失败：${String(err?.message ?? err)}` }; }
+
+    if (!keys.length && explicitKey) {
+      let models = [];
+      try { ({ models } = await listModels(apiBase, explicitKey)); } catch { models = []; }
+      keys = [{ id: 0, name: "manual", key: explicitKey, groupId: null, models }];
+    }
+    if (!keys.length) {
+      return { type: "failed", error: "账号下没有可用的 key，请先在雍和AI面板创建一把，或直接填 API key" };
+    }
+
+    const email = me?.email ?? null;
+    return {
+      type: "success",
+      key: keys[0].key,
+      ...(email ? { accountId: email } : {}),
+      metadata: {
+        email,
+        accessToken,
+        refreshToken: String(refreshToken ?? "").trim(),
+        userId: me?.id ?? null,
+        keys: keys.map((k) => ({ id: k.id, name: k.name, key: k.key, groupId: k.groupId })),
+        primary: keys[0].key,
+      },
+    };
+  };
+
   return {
     config: async (cfg) => {
       cfg.provider ??= {};
@@ -354,6 +394,31 @@ export const YonghePlugin = async (input, options) => {
     auth: {
       provider: PROVIDER,
       methods: [
+        {
+          // 起一个独立的 Chrome/Edge 窗口让用户正常登录（Turnstile 由浏览器自己过），
+          // 插件用 CDP 把 localStorage 里的 auth_token 取回来，签到的也是它。
+          type: "oauth",
+          label: "雍和AI 浏览器登录（打开网页登录，可自动签到）",
+          async authorize(_values, { signal } = {}) {
+            let browser;
+            try { browser = await openBrowserSession(`${baseUrl}/login`, { signal }); }
+            catch (err) { return { type: "failed", error: String(err?.message ?? err) }; }
+            return {
+              url: "", method: "auto", opened: true,
+              instructions: "请在弹出的 Chrome / Edge 窗口里登录雍和AI，登录成功后会自动完成。",
+              async callback(_code, { signal: callbackSignal } = {}) {
+                try {
+                  const session = await browser.session(300000, callbackSignal ?? signal);
+                  return await signInWithToken(session.access_token, session.refresh_token, "");
+                } catch (error) {
+                  return { type: "failed", error: String(error?.message ?? error) };
+                } finally {
+                  await browser.close().catch(() => {});
+                }
+              },
+            };
+          },
+        },
         {
           type: "api",
           label: "雍和AI 账号登录（邮箱 + 密码，用已有 key，名称作别名）",
@@ -412,43 +477,8 @@ export const YonghePlugin = async (input, options) => {
           ],
           async authorize(inputs) {
             const parsed = parseTokenInput(inputs?.accessToken);
-            const accessToken = parsed.accessToken;
             const refreshToken = parsed.refreshToken || String(inputs?.refreshToken ?? "").trim();
-            if (!accessToken) return { type: "failed", error: "缺少 access_token" };
-
-            let me = null;
-            try { me = await currentUser(panelBase, accessToken); }
-            catch (err) { return { type: "failed", error: `无法访问面板：${String(err?.message ?? err)}` }; }
-            if (!me) return { type: "failed", error: "网页令牌无效或已过期（/auth/me 未通过），请在浏览器里重新复制 auth_token" };
-
-            let keys = [];
-            try { keys = await collectKeys(panelBase, apiBase, accessToken); }
-            catch (err) { return { type: "failed", error: `读取已有 key 失败：${String(err?.message ?? err)}` }; }
-
-            const explicit = String(inputs?.apiKey ?? "").trim();
-            if (!keys.length && explicit) {
-              let models = [];
-              try { ({ models } = await listModels(apiBase, explicit)); } catch { models = []; }
-              keys = [{ id: 0, name: "manual", key: explicit, groupId: null, models }];
-            }
-            if (!keys.length) {
-              return { type: "failed", error: "账号下没有可用的 key，请先在雍和AI面板创建一把，或直接填 API key" };
-            }
-
-            const email = me?.email ?? null;
-            return {
-              type: "success",
-              key: keys[0].key,
-              ...(email ? { accountId: email } : {}),
-              metadata: {
-                email,
-                accessToken,
-                refreshToken,
-                userId: me?.id ?? null,
-                keys: keys.map((k) => ({ id: k.id, name: k.name, key: k.key, groupId: k.groupId })),
-                primary: keys[0].key,
-              },
-            };
+            return signInWithToken(parsed.accessToken, refreshToken, String(inputs?.apiKey ?? "").trim());
           },
         },
         { type: "api", label: "雍和AI API key", placeholder: "sk-…" },
