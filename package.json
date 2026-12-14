@@ -1,0 +1,39 @@
+{
+  "name": "magpie-plugin-yonghe",
+  "version": "0.1.0",
+  "description": "magpie provider plugin: 雍和AI (a.12300.top) Sub2API 网关，账号登录、key 别名、每日签到",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "README.md",
+    "LICENSE",
+    "icon.svg"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "yonghe",
+    "provider",
+    "openai",
+    "sub2api"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KerwinZheung/magpie-plugin-yonghe.git"
+  },
+  "bugs": {
+    "url": "https://github.com/KerwinZheung/magpie-plugin-yonghe/issues"
+  },
+  "homepage": "https://github.com/KerwinZheung/magpie-plugin-yonghe#readme",
+  "magpie": {
+    "name": "雍和AI",
+    "summary": {
+      "en": "Yonghe AI (a.12300.top) OpenAI-compatible gateway: sign-in, key aliases and daily check-in.",
+      "zh": "雍和AI（a.12300.top）OpenAI 兼容网关：账号登录、自动识别 key、别名模型、每日签到。"
+    },
+    "maxConcurrency": 4,
+    "options": {}
+  }
+}
