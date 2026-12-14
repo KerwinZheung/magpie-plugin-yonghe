@@ -23,6 +23,11 @@ const PREFIX = "YH"; // 模型显示名前缀：YH-别名-实际模型
 // 兜底模型（未登录 / 动态拉取失败时用）
 const FALLBACK_MODELS = ["gpt-4o", "gpt-4o-mini", "claude-sonnet-4-20250514", "deepseek-chat"];
 
+// 上游 /v1/models 只给 id 和 display_name，不给上下文长度，所以这里是默认值，
+// 可用插件选项 contextWindow / contexts（按模型覆盖）改。
+const DEFAULT_CONTEXT = 200000;
+const DEFAULT_OUTPUT = 32000;
+
 // ---------------------------------------------------------------- HTTP
 
 async function httpJson(url, { method = "GET", token, body, timeout = 15000 } = {}) {
@@ -196,11 +201,11 @@ async function collectKeys(panelBase, apiBase, token) {
 
 function isClaude(id) { return /claude|sonnet|opus|haiku|fable/i.test(id); }
 
-function modelEntry(realId, { apiId, name } = {}) {
+function modelEntry(realId, { apiId, name, context, output } = {}) {
   return {
     id: apiId ?? realId,
     name: name ?? realId,
-    limit: { context: 200000, output: 32000 },
+    limit: { context: context ?? DEFAULT_CONTEXT, output: output ?? DEFAULT_OUTPUT },
     reasoning: true,
     tool_call: true,
     modalities: { input: ["text"] },
@@ -219,16 +224,23 @@ function aliasOf(k, counts) {
 }
 
 // 模型 id 直接就是「前缀-别名-实际模型」，不带任何内部标记，UI 里干净可读。
-function buildModelMap(keys) {
+function buildModelMap(keys, limits = {}) {
   const out = {};
   const counts = {};
+  const byModel = limits.contexts && typeof limits.contexts === "object" ? limits.contexts : {};
+  const contextWindow = Number.isSafeInteger(limits.contextWindow) && limits.contextWindow > 0
+    ? limits.contextWindow : DEFAULT_CONTEXT;
+  const outputWindow = Number.isSafeInteger(limits.outputWindow) && limits.outputWindow > 0
+    ? limits.outputWindow : DEFAULT_OUTPUT;
   for (const k of keys) counts[k.name] = (counts[k.name] ?? 0) + 1;
   for (const k of keys) {
     const alias = aliasOf(k, counts);
     for (const model of k.models) {
       if (model.startsWith("gpt-image")) continue;
       const id = `${PREFIX}-${alias}-${model}`;
-      out[id] = modelEntry(model, { apiId: id, name: id });
+      const configured = byModel[model];
+      const context = Number.isSafeInteger(configured) && configured > 0 ? configured : contextWindow;
+      out[id] = modelEntry(model, { apiId: id, name: id, context, output: outputWindow });
     }
   }
   return out;
@@ -284,6 +296,11 @@ export const YonghePlugin = async (input, options) => {
   const baseUrl = String(options?.baseUrl ?? DEFAULT_BASE).replace(/\/+$/, "");
   const panelBase = `${baseUrl}/api/v1`;
   const apiBase = `${baseUrl}/v1`;
+  const limits = {
+    contextWindow: options?.contextWindow,
+    outputWindow: options?.outputWindow,
+    contexts: options?.contexts,
+  };
 
   // Sub2API 每次刷新都换 refresh_token。花掉不写回，下一次续期就是 REFRESH_TOKEN_INVALID。
   const persistRefreshed = async (auth, next) => {
@@ -387,7 +404,7 @@ export const YonghePlugin = async (input, options) => {
       cfg.provider ??= {};
       cfg.provider[PROVIDER] ??= {
         name: "雍和AI", npm: "@ai-sdk/openai", api: apiBase,
-        models: buildModelMap([{ id: 1, name: "default", models: FALLBACK_MODELS }]),
+        models: buildModelMap([{ id: 1, name: "default", models: FALLBACK_MODELS }], limits),
       };
     },
 
@@ -633,14 +650,14 @@ export const YonghePlugin = async (input, options) => {
             } catch { return null; }
           });
           const alive = detailed.filter(Boolean);
-          if (alive.length) return buildModelMap(alive);
+          if (alive.length) return buildModelMap(alive, limits);
         }
         // 仅 API key 方式：用当前 key 探测
         const key = String(auth?.key ?? auth?.apiKey ?? "").trim();
         if (!key) return provider.models;
         try {
           const { models } = await listModels(apiBase, key);
-          return models.length ? buildModelMap([{ id: 1, name: "key", models }]) : provider.models;
+          return models.length ? buildModelMap([{ id: 1, name: "key", models }], limits) : provider.models;
         } catch { return provider.models; }
       },
     },

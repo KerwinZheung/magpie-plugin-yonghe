@@ -41,6 +41,26 @@ YH-<key名称>-<真实模型>     例如  YH-默认-gpt-5.6-sol
 - 签到成功：`签到成功，获得 X 额度`
 - 站点没开签到（404）：`该站没有开启每日签到`，不会每天报错
 
+## 上下文长度（列表里的 200K 是哪来的）
+
+上游 `/v1/models` 只返回 `id`、`display_name`，**不给上下文长度**；面板接口（`/api/v1/channels/available`）也只有价格。所以模型列表里显示的 **200K 是插件自己的默认值，不是上游声明的**。
+
+要改就在插件 Options 里配：
+
+```json
+{
+  "contextWindow": 512000,
+  "outputWindow": 64000,
+  "contexts": { "gpt-6.3-astra": 1000000 }
+}
+```
+
+- `contextWindow`：所有模型的默认上下文（不填就是 200000）
+- `contexts`：按**真实模型名**逐个覆盖，优先级最高
+- `outputWindow`：最大输出（不填就是 32000）
+
+改完 `magpie plugin off github:KerwinZheung/magpie-plugin-yonghe && magpie plugin on github:KerwinZheung/magpie-plugin-yonghe` 重新加载。
+
 ## 说明
 
 - 只做 provider 和签到，不改 magpie 的任何其它配置。
