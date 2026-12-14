@@ -23,9 +23,10 @@ const PREFIX = "YH"; // 模型显示名前缀：YH-别名-实际模型
 // 兜底模型（未登录 / 动态拉取失败时用）
 const FALLBACK_MODELS = ["gpt-4o", "gpt-4o-mini", "claude-sonnet-4-20250514", "deepseek-chat"];
 
-// 上游 /v1/models 只给 id 和 display_name，不给上下文长度，所以这里是默认值，
-// 可用插件选项 contextWindow / contexts（按模型覆盖）改。
-const DEFAULT_CONTEXT = 200000;
+// 上游 /v1/models 只给 id 和 display_name，不给上下文长度，所以插件不猜：
+// 默认不声明 context（0），让 magpie 的「模型设置 › 上下文窗口」说了算。
+// 想给默认值就用插件选项 contextWindow / contexts（按模型覆盖）。
+const DEFAULT_CONTEXT = 0;
 const DEFAULT_OUTPUT = 32000;
 
 // ---------------------------------------------------------------- HTTP
@@ -205,7 +206,10 @@ function modelEntry(realId, { apiId, name, context, output } = {}) {
   return {
     id: apiId ?? realId,
     name: name ?? realId,
-    limit: { context: context ?? DEFAULT_CONTEXT, output: output ?? DEFAULT_OUTPUT },
+    limit: {
+      ...(Number.isSafeInteger(context) && context > 0 ? { context } : {}),
+      ...(Number.isSafeInteger(output) && output > 0 ? { output } : {}),
+    },
     reasoning: true,
     tool_call: true,
     modalities: { input: ["text"] },
@@ -229,7 +233,7 @@ function buildModelMap(keys, limits = {}) {
   const counts = {};
   const byModel = limits.contexts && typeof limits.contexts === "object" ? limits.contexts : {};
   const contextWindow = Number.isSafeInteger(limits.contextWindow) && limits.contextWindow > 0
-    ? limits.contextWindow : DEFAULT_CONTEXT;
+    ? limits.contextWindow : 0;
   const outputWindow = Number.isSafeInteger(limits.outputWindow) && limits.outputWindow > 0
     ? limits.outputWindow : DEFAULT_OUTPUT;
   for (const k of keys) counts[k.name] = (counts[k.name] ?? 0) + 1;

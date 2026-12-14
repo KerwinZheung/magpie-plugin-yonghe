@@ -43,23 +43,26 @@ YH-<key名称>-<真实模型>     例如  YH-默认-gpt-5.6-sol
 
 ## 上下文长度（列表里的 200K 是哪来的）
 
-上游 `/v1/models` 只返回 `id`、`display_name`，**不给上下文长度**；面板接口（`/api/v1/channels/available`）也只有价格。所以模型列表里显示的 **200K 是插件自己的默认值，不是上游声明的**。
+上游 `/v1/models` 只返回 `id`、`display_name`，**不给上下文长度**；面板接口也只有价格。
+所以插件**不猜**：模型条目里不写 `context`，让 magpie 的「模型设置 › 上下文窗口」说了算。
 
-要改就在插件 Options 里配：
+为什么之前写死 200K 就改不动：magpie 对「所有模型」的上下文设置（`contexts["*"]`）有上限规则——
+**不会超过模型自己声明的窗口**（`windowIn`：用户设的比模型声明的还大时，取模型的）。
+插件写死 128K/200K，你在界面里填 300K 就会被压回去。去掉声明之后，填多少就是多少。
+
+现在：
+
+- 不设 → 显示 `unknown`，由你决定
+- 界面里设 `300k` / `512k` / `1m` → 立即生效，`magpie model spec <provider>/<model>` 可查
+- 想在插件层面给默认值（可选）：
 
 ```json
-{
-  "contextWindow": 512000,
-  "outputWindow": 64000,
-  "contexts": { "gpt-6.3-astra": 1000000 }
-}
+{ "contextWindow": 512000, "outputWindow": 64000, "contexts": { "gpt-6.3-astra": 1000000 } }
 ```
 
-- `contextWindow`：所有模型的默认上下文（不填就是 200000）
-- `contexts`：按**真实模型名**逐个覆盖，优先级最高
-- `outputWindow`：最大输出（不填就是 32000）
-
-改完 `magpie plugin off github:KerwinZheung/magpie-plugin-yonghe && magpie plugin on github:KerwinZheung/magpie-plugin-yonghe` 重新加载。
+- `contextWindow`：不填 = 不声明（推荐，让界面说了算）
+- `contexts`：按真实模型名逐个覆盖
+- `outputWindow`：最大输出，默认 32000（这一项没有上限规则，界面里改了也会生效）
 
 ## 说明
 

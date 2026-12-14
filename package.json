@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-yonghe",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "magpie provider plugin: 雍和AI (a.12300.top) Sub2API 网关，账号登录、key 别名、每日签到",
   "type": "module",
   "main": "./index.mjs",
